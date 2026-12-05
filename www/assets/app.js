@@ -13,6 +13,22 @@
 	var POLL_MS = 5000;              // how often to check while offline
 	var START_TIMEOUT_MS = 20000;    // no picture this long after starting -> retry
 	var STALL_MS = 20000;            // picture frozen this long -> retry
+	// Native HLS (Safari, iPhone) never catches up by itself after a stall,
+	// so the delay only grows during an event. We measure lag as
+	// seekable.end - currentTime (no clock involved). While playing normally,
+	// Safari sits about 2-4 s *past* the end of its seekable range (lag -2..-4,
+	// measured on iOS 26 Simulator).
+	//  - lag above NATIVE_CATCHUP_START_S: play slightly faster until lag is
+	//    back below NATIVE_CATCHUP_STOP_S (pitch is preserved);
+	//  - lag above NATIVE_SEEK_S (a long stall): jump to the seekable end,
+	//    at most once per NATIVE_SEEK_COOLDOWN_MS, then catch up as above.
+	// Speeding up is paused whenever less than NATIVE_MIN_BUFFER_S is buffered.
+	var NATIVE_CATCHUP_START_S = -1;
+	var NATIVE_CATCHUP_STOP_S = -3;
+	var NATIVE_CATCHUP_RATE = 1.15;
+	var NATIVE_SEEK_S = 8;
+	var NATIVE_SEEK_COOLDOWN_MS = 30000;
+	var NATIVE_MIN_BUFFER_S = 1.5;
 
 	var player = document.getElementById('player');
 	var video = document.getElementById('video');
@@ -51,6 +67,8 @@
 	var lastTime = 0;
 	var lastProgressAt = 0;
 	var startedAt = 0;
+	var lastLiveSeekAt = 0;
+	var liveSeeks = 0;
 
 	function setState(state) {
 		player.setAttribute('data-state', state);
@@ -179,7 +197,35 @@
 			lastProgressAt = now;
 		} else if (now - lastProgressAt > STALL_MS) {
 			lost(gen);
+			return;
 		}
+		if (mode === 'native') keepNearLive(now);
+	}
+
+	// Native HLS only: stay near the live edge (see NATIVE_CATCHUP_*).
+	function keepNearLive(now) {
+		if (video.paused || video.readyState < 3 || !video.seekable || !video.seekable.length) {
+			setRate(1);
+			return;
+		}
+		var end = video.seekable.end(video.seekable.length - 1);
+		var lag = end - video.currentTime;
+		var ahead = video.buffered.length ? video.buffered.end(video.buffered.length - 1) - video.currentTime : 0;
+		if (lag > NATIVE_SEEK_S && now - lastLiveSeekAt > NATIVE_SEEK_COOLDOWN_MS) {
+			lastLiveSeekAt = now;
+			liveSeeks++;
+			video.currentTime = end;
+			return;
+		}
+		if (ahead < NATIVE_MIN_BUFFER_S || lag < NATIVE_CATCHUP_STOP_S) {
+			setRate(1);
+		} else if (lag > NATIVE_CATCHUP_START_S) {
+			setRate(NATIVE_CATCHUP_RATE);
+		}
+	}
+
+	function setRate(rate) {
+		if (video.playbackRate !== rate) video.playbackRate = rate;
 	}
 
 	function lost(gen) {
@@ -193,6 +239,7 @@
 	function teardown() {
 		clearInterval(watchdogTimer);
 		watchdogTimer = null;
+		video.playbackRate = 1;
 		clearTimeout(pollTimer);
 		if (hls) {
 			hls.destroy();
@@ -206,6 +253,11 @@
 
 	/* ---- events ---------------------------------------------------------- */
 
+	video.addEventListener('play', function () {
+		// A viewer who paused comes back to the live picture, not to where
+		// they paused (allow the correction right away).
+		if (mode === 'native') lastLiveSeekAt = 0;
+	});
 	video.addEventListener('playing', function () {
 		everPlayed = true;
 		lastProgressAt = Date.now();
@@ -236,6 +288,51 @@
 			video.play().catch(function () {});
 		});
 	});
+
+	/* ---- optional diagnostics: add ?debug=1 to the page URL -------------
+	 * Shows, on the page only, how far behind live playback is and which
+	 * playback path is used. Nothing is sent anywhere. */
+
+	function fmt(sec) {
+		return (sec === null || isNaN(sec)) ? 'n/a' : sec.toFixed(1) + ' s';
+	}
+
+	function debugInfo() {
+		var info = { path: mode === 'native' ? 'native HLS' : mode === 'hlsjs' ? 'hls.js' : 'none' };
+		info.delay = null;      // wall clock minus the program time of the frame on screen
+		if (mode === 'hlsjs' && hls && hls.playingDate) {
+			info.delay = (Date.now() - hls.playingDate.getTime()) / 1000;
+		} else if (mode === 'native' && video.getStartDate) {
+			var start = video.getStartDate().getTime();
+			if (!isNaN(start)) info.delay = (Date.now() - start) / 1000 - video.currentTime;
+		}
+		info.edge = null;       // distance to the newest media the player knows of
+		if (video.seekable && video.seekable.length) {
+			info.edge = video.seekable.end(video.seekable.length - 1) - video.currentTime;
+		}
+		info.buffer = null;
+		if (video.buffered && video.buffered.length) {
+			info.buffer = video.buffered.end(video.buffered.length - 1) - video.currentTime;
+		}
+		return info;
+	}
+
+	if (/(?:^|[?&])debug=1(?:&|$)/.test(location.search)) {
+		var debugEl = document.createElement('pre');
+		debugEl.className = 'debug';
+		player.parentNode.insertBefore(debugEl, player.nextSibling);
+		window.__liveDebug = debugInfo;  // for automated tests
+		setInterval(function () {
+			var d = debugInfo();
+			debugEl.textContent = [
+				'path:   ' + d.path + '   state: ' + player.getAttribute('data-state'),
+				'delay:  ' + fmt(d.delay) + ' behind live (+ ~1 s upload)',
+				'edge:   ' + fmt(d.edge) + ' behind newest segment',
+				'buffer: ' + fmt(d.buffer) + '   rate: ' + video.playbackRate +
+					(mode === 'native' ? '   live seeks: ' + liveSeeks : '')
+			].join('\n');
+		}, 1000);
+	}
 
 	if (!mode) {
 		setState('unsupported');

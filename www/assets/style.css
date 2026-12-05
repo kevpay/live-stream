@@ -73,6 +73,16 @@ h1 {
 	font-size: 14px;
 }
 
+/* Diagnostics (?debug=1) --------------------------------------------- */
+.debug {
+	margin: 8px 0 0;
+	padding: 8px 10px;
+	background: #111;
+	color: #9f9;
+	font: 12px/1.4 ui-monospace, Menlo, monospace;
+	white-space: pre-wrap;
+}
+
 /* Footer --------------------------------------------------------------- */
 .footer {
 	margin: 28px 0 0;

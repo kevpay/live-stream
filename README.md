@@ -195,6 +195,14 @@ The server cuts the stream into segments at keyframes. Players stay about 3 segm
 
 The lower figures are for most browsers (hls.js). The higher ones are for Safari and iPhones, which keep a slightly larger buffer.
 
+After a network hiccup, players fall further behind. The viewer page then brings them back without a visible jump: hls.js plays up to 10% faster, and Safari or iPhone up to 15% faster, until they are back near live. After a long interruption (more than about 8 s behind), Safari jumps back to live.
+
+**Measuring the delay on a phone:** add `?debug=1` to the viewer link, for example `https://<DOMAIN>/<token>/?debug=1`. A small panel under the video then shows:
+- the playback path (native HLS on Safari and iPhone, hls.js elsewhere);
+- how many seconds the picture is behind live. This is measured from the time the server received each frame; add about 1 s for OBS and the upload.
+
+The panel exists only on that one screen. It sets no cookie and sends nothing to the server. Normal viewers never see it.
+
 Shorter than 2 s does not help much: viewers on weak connections need a few seconds of buffer. This setup uses standard HLS. Low-latency HLS would cut the delay further but is not enabled.
 
 You can check from any browser which segment length the server is producing: open `https://<DOMAIN>/<token>/video1_stream.m3u8`. `#EXT-X-TARGETDURATION:2` means 2-second segments. The file may be named differently; it is listed in `index.m3u8`.
