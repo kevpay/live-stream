@@ -1,0 +1,71 @@
+# Live-stream stack: OBS --SRT(AES)--> mediamtx --HLS--> caddy --HTTPS--> browsers
+#
+# All per-deployment values come from .env (create it with
+# scripts/generate-env.sh). Compose refuses to start if any is missing.
+
+x-logging: &logging
+  # Cap Docker's own log files (they live on the server's disk).
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:1.22.1
+    restart: unless-stopped
+    command: ["/mediamtx.yml"]
+    volumes:
+      - ./mediamtx/mediamtx.yml:/mediamtx.yml:ro
+    environment:
+      # The single stream path. MediaMTX only reads env map keys written in
+      # upper case and lower-cases them, which is why the token is digits only.
+      - MTX_PATHS_${STREAM_TOKEN:?set STREAM_TOKEN in .env}_SOURCE=publisher
+      - MTX_PATHDEFAULTS_SRTPUBLISHPASSPHRASE=${SRT_PASSPHRASE:?set SRT_PASSPHRASE in .env}
+      - MTX_AUTHINTERNALUSERS_0_USER=${PUBLISH_USER:?set PUBLISH_USER in .env}
+      - MTX_AUTHINTERNALUSERS_0_PASS=${PUBLISH_PASS:?set PUBLISH_PASS in .env}
+      - MTX_AUTHINTERNALUSERS_0_PERMISSIONS_0_PATH=${STREAM_TOKEN}
+      - MTX_HLSCDNSECRET=${HLS_CDN_SECRET:?set HLS_CDN_SECRET in .env}
+    ports:
+      # SRT ingest from OBS. The HLS port (8888) is deliberately NOT published:
+      # only Caddy reaches it over the internal network.
+      - "8890:8890/udp"
+    read_only: true
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on: [mediamtx]
+    environment:
+      SITE_ADDRESS: ${DOMAIN:?set DOMAIN in .env}
+      STREAM_TOKEN: ${STREAM_TOKEN}
+      HLS_CDN_SECRET: ${HLS_CDN_SECRET}
+      # Page texts and links (all optional; see .env.example).
+      PAGE_TITLE: ${PAGE_TITLE:-Live stream}
+      ORG_NAME: ${ORG_NAME:-}
+      SOURCE_URL: ${SOURCE_URL:-}
+      PRIVACY_CONTROLLER: ${PRIVACY_CONTROLLER:-}
+      PRIVACY_CONTACT: ${PRIVACY_CONTACT:-}
+      PRIVACY_POLICY_URL: ${PRIVACY_POLICY_URL:-}
+      SERVER_LOCATION: ${SERVER_LOCATION:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./www:/srv/www:ro
+      # Deployment branding (logo.png, theme.css, ...). Gitignored; may be empty.
+      - ./branding:/srv/branding:ro
+      # TLS certificates and ACME account only. No video, no logs.
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

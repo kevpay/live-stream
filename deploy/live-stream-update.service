@@ -1,0 +1,12 @@
+[Unit]
+Description=live-stream: fast-forward to origin/main and redeploy (skips while streaming)
+Documentation=file:///opt/live-stream/README.md
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/live-stream
+ExecStart=/opt/live-stream/deploy/auto-update.sh
+# A deploy should never take long; don't let a hung fetch pile up.
+TimeoutStartSec=10min

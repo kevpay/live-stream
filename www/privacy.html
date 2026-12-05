@@ -1,0 +1,67 @@
+{{- /*
+  Privacy page, served at /<token>/privacy/.
+  Every statement below describes what this software does as configured in
+  this repository. The organiser (controller) should review it before use;
+  see README, "Privacy page".
+  Settings (all from .env):
+    PRIVACY_CONTROLLER  who is responsible (e.g. the school)
+    PRIVACY_CONTACT     email address or https:// URL for questions (optional)
+    PRIVACY_POLICY_URL  the organisation's own privacy policy (optional)
+    SERVER_LOCATION     e.g. "hosted by Hetzner in Germany" (optional)
+*/ -}}
+{{- $t := env "STREAM_TOKEN" -}}
+{{- $controller := env "PRIVACY_CONTROLLER" -}}
+{{- $contact := env "PRIVACY_CONTACT" -}}
+{{- $policy := env "PRIVACY_POLICY_URL" -}}
+{{- $where := env "SERVER_LOCATION" -}}
+<!doctype html>
+<html lang="en">
+<head>
+{{include "/www/partials/head.html"}}
+<title>Privacy: {{env "PAGE_TITLE" | html}}</title>
+</head>
+<body>
+{{include "/www/partials/header.html"}}
+
+<main class="content prose">
+	<h1>Privacy</h1>
+	<p>How this live stream handles your data.</p>
+
+	<h2>Who is responsible</h2>
+	<p>
+		{{- if $controller}}{{$controller | html}} is{{else}}The organiser of this event is{{end}} responsible for this live stream.
+		{{if $contact -}}
+		For questions, contact
+		{{- if or (hasPrefix "https://" $contact) (hasPrefix "http://" $contact)}}
+		<a href="{{$contact | html}}" rel="noopener noreferrer">{{$contact | html}}</a>.
+		{{- else}}
+		<a href="mailto:{{$contact | html}}">{{$contact | html}}</a>.
+		{{- end}}
+		{{- else -}}
+		For questions, please contact the organiser who shared this link with you.
+		{{- end}}
+	</p>
+	{{- if or (hasPrefix "https://" $policy) (hasPrefix "http://" $policy)}}
+	<p>See also <a href="{{$policy | html}}" rel="noopener noreferrer">{{if $controller}}{{$controller | html}}'s{{else}}the organiser's{{end}} privacy policy</a>.</p>
+	{{- end}}
+
+	<h2>The video</h2>
+	<p>The live video and sound are sent from the venue to a single server{{if $where}} {{$where | html}}{{end}}, which passes them on to viewers. The server does not record or store the stream: it only holds the last few seconds in memory, as needed to deliver it.</p>
+	<p>If the event is recorded, the recording is made and kept by the organiser on its own device, not on this server.</p>
+
+	<h2>Encryption</h2>
+	<p>The upload from the venue to the server is encrypted, and so is delivery to your browser (HTTPS).</p>
+
+	<h2>Your device</h2>
+	<p>This site sets no cookies and uses no analytics or tracking. It loads nothing from other websites: the page, its scripts, fonts and images all come from this server.</p>
+	<p>To send you the page and the video, the server necessarily processes your device's IP address. It is not written to any log on the server.</p>
+
+	<h2>Please keep the link private</h2>
+	<p>This link is private. Please do not share it with others, and do not record or redistribute the video.</p>
+
+	<p><a href="/{{$t}}/">Back to the live stream</a></p>
+
+	{{include "/www/partials/footer.html"}}
+</main>
+</body>
+</html>

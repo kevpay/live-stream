@@ -1,0 +1,93 @@
+# Caddy: HTTPS (automatic Let's Encrypt), viewer page, and reverse proxy to
+# MediaMTX's HLS server. Values in {$...} come from the environment set in
+# compose.yaml (from .env).
+#
+# Privacy: there is no `log` directive anywhere in this file, so Caddy writes
+# NO access log (Caddy only writes access logs when asked to). The process log
+# below is limited to warnings and errors about Caddy itself (startup,
+# certificates); it does not contain per-request lines.
+{
+	admin off
+	log {
+		level WARN
+	}
+}
+
+# Shared by the viewer page and the privacy page.
+(page) {
+	root * /srv
+	rewrite * /www/{args[0]}
+	templates
+	header {
+		Cache-Control "no-store"
+		# Only same-origin resources may load (blob: is what hls.js / MSE
+		# use internally for the video buffer and its worker).
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	}
+	file_server
+}
+
+{$SITE_ADDRESS} {
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+	}
+
+	handle /robots.txt {
+		root * /srv/www
+		file_server
+	}
+
+	redir /{$STREAM_TOKEN} /{$STREAM_TOKEN}/ 308
+	redir /{$STREAM_TOKEN}/privacy /{$STREAM_TOKEN}/privacy/ 308
+
+	# The viewer page and the privacy page (Caddy templates fill in .env values).
+	handle /{$STREAM_TOKEN}/ {
+		import page index.html
+	}
+	handle /{$STREAM_TOKEN}/privacy/ {
+		import page privacy.html
+	}
+
+	# Static assets of the viewer page (hls.js, CSS, JS).
+	handle_path /{$STREAM_TOKEN}/assets/* {
+		root * /srv/www/assets
+		header Cache-Control "public, max-age=3600"
+		file_server
+	}
+
+	# Theme: files in the deployment's branding/ folder (logo.png, theme.css,
+	# fonts...) win; otherwise the neutral defaults in www/theme/.
+	handle_path /{$STREAM_TOKEN}/theme/* {
+		@readme path */README.md
+		respond @readme 404
+		root * /srv
+		try_files /branding{path} /www/theme{path} =404
+		header Cache-Control "public, max-age=3600"
+		file_server
+	}
+
+	# HLS playlists and segments, from MediaMTX.
+	@hls path_regexp ^/{$STREAM_TOKEN}/[A-Za-z0-9_.-]+\.(m3u8|mp4)$
+	handle @hls {
+		reverse_proxy mediamtx:8888 {
+			# Identifies Caddy as MediaMTX's "CDN": one shared session for all
+			# viewers, no cookies, no per-viewer state or log lines in MediaMTX.
+			header_up Authorization "Bearer {$HLS_CDN_SECRET}"
+			# Never pass viewer IPs or cookies on to MediaMTX.
+			header_up -X-Forwarded-For
+			header_up -X-Real-Ip
+			header_up -Cookie
+			header_down -Set-Cookie
+			# Playlists change every segment; never let browsers reuse a stale
+			# one (MediaMTX sends max-age=30 to CDNs for the main playlist).
+			header_down Cache-Control "no-cache"
+		}
+	}
+
+	# Everything else, including any other stream name: 404.
+	handle {
+		respond 404
+	}
+}

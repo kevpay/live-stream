@@ -1,0 +1,97 @@
+# MediaMTX configuration (written for MediaMTX v1.22.1).
+#
+# Everything that differs per deployment (stream token, publish user/pass,
+# SRT passphrase) is NOT in this file: it is injected by compose.yaml as
+# MTX_* environment variables built from .env. Options not listed here keep
+# MediaMTX's defaults (see the sample mediamtx.yml of the pinned version).
+
+###############################################################################
+# General
+
+# "info" logs, per connection, the remote address MediaMTX sees. Viewers never
+# connect to MediaMTX directly (only Caddy does, over the internal Docker
+# network, and hlsTrustedProxies is empty), so the only address that can show
+# up in these logs is Caddy's container IP and the publisher's (OBS) IP.
+# Viewer IPs never reach this process.
+logLevel: info
+logDestinations: [stdout]
+
+###############################################################################
+# Authentication
+#
+# One user: the publisher (OBS). user/pass and the allowed path come from env:
+#   MTX_AUTHINTERNALUSERS_0_USER / _PASS / _PERMISSIONS_0_PATH
+# Nobody has "read" permission: reading over SRT is refused for everyone.
+# Viewers read only through Caddy, which MediaMTX treats as a CDN (see
+# hlsCDNSecret below). The placeholder values below are never usable: compose
+# refuses to start without the variables, and the path "unset" does not exist.
+authMethod: internal
+authInternalUsers:
+  - user: unset-publisher
+    pass: unset-publisher-password-0000000000
+    ips: []
+    permissions:
+      - action: publish
+        path: unset
+
+###############################################################################
+# Protocols: only SRT (ingest) and HLS (to Caddy) are on.
+
+api: false
+metrics: false
+pprof: false
+playback: false
+rtsp: false
+rtmp: false
+webrtc: false
+moq: false
+
+hls: true
+hlsAddress: :8888
+# Caddy and the viewer page are same-origin; no cross-origin use is needed.
+hlsAllowOrigins: []
+# Do not trust X-Forwarded-For: MediaMTX must never learn viewer IPs.
+hlsTrustedProxies: []
+# Caddy sends "Authorization: Bearer <secret>" on every request, which makes
+# MediaMTX treat it as a CDN: one shared HLS session for all viewers, no
+# per-viewer session, no cookies set on viewers, no per-viewer log lines.
+# Injected from env: MTX_HLSCDNSECRET. The HLS port is not reachable from
+# outside the Docker network anyway.
+hlsCDNSecret: ""
+# Keep the HLS muxer running while the publisher is live, so the first viewer
+# does not wait and the viewer page's "is it live yet?" check is cheap.
+hlsAlwaysRemux: true
+# Plain (not low-latency) HLS with fMP4 segments: robust on every browser and
+# with many viewers. Latency is roughly 3 segments (~6-10 s), which is fine
+# for a school event. Segments are cut on keyframes, so with OBS's 2 s
+# keyframe interval each segment is ~2 s.
+hlsVariant: fmp4
+hlsSegmentCount: 7
+hlsSegmentDuration: 2s
+hlsPartDuration: 200ms
+hlsSegmentMaxSize: 50M
+# Empty = segments are kept in RAM only, never written to disk.
+hlsDirectory: ""
+
+srt: true
+srtAddress: :8890
+# Extra buffer for retransmissions on a school Wi-Fi/uplink. The effective
+# latency is the larger of this and what the client asks for.
+srtMinLatency: 500ms
+
+###############################################################################
+# Paths
+
+pathDefaults:
+  source: publisher
+  # Never record. Nothing is written to disk.
+  record: false
+  # SRT passphrase (AES) required to publish. Injected from env:
+  #   MTX_PATHDEFAULTS_SRTPUBLISHPASSPHRASE
+  srtPublishPassphrase:
+  # A reconnecting OBS may replace a stale publisher session.
+  overridePublisher: true
+
+# Exactly one path, created from env as MTX_PATHS_<STREAM_TOKEN>_SOURCE.
+# No "all_others" catch-all: any other path name is rejected.
+paths: {}

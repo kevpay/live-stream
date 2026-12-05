@@ -1,0 +1,205 @@
+/* Neutral default theme. A deployment can override any of these variables
+   (and add a logo) in branding/theme.css; see README, "Branding". */
+:root {
+	--brand: #1f2937;       /* header band, headings, waiting screen */
+	--accent: #2563eb;      /* header rule, buttons, LIVE badge, pulse */
+	--text: #4b5563;
+	--bg: #f5f5f5;
+	--font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; }
+
+body {
+	min-height: 100vh;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--font);
+	font-size: 16px;
+	line-height: 1.5;
+	-webkit-text-size-adjust: 100%;
+}
+
+/* Header band ---------------------------------------------------------- */
+.masthead {
+	background: var(--brand);
+	border-bottom: 4px solid var(--accent);
+	padding: 12px max(16px, env(safe-area-inset-left)) 12px max(16px, env(safe-area-inset-right));
+}
+.masthead-inner {
+	max-width: 1100px;
+	margin: 0 auto;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+.logo {
+	display: block;
+	width: 64px;
+	height: 64px;
+}
+.org {
+	max-width: 14em;        /* long names wrap onto two lines next to the logo */
+	color: #fff;
+	font-size: 15px;
+	font-weight: 400;
+	line-height: 1.3;
+	text-decoration: none;
+}
+/* Text wordmark used when there is no logo. */
+.org.wordmark {
+	max-width: none;
+	font-size: 20px;
+	font-weight: 600;
+}
+
+/* Content -------------------------------------------------------------- */
+.content {
+	max-width: 1100px;
+	margin: 0 auto;
+	padding: 20px max(16px, env(safe-area-inset-left)) 32px max(16px, env(safe-area-inset-right));
+}
+h1 {
+	margin: 4px 0 16px;
+	color: var(--brand);
+	font-size: clamp(22px, 4vw, 32px);
+	font-weight: 600;
+	line-height: 1.2;
+}
+.note {
+	margin: 16px 0 0;
+	font-size: 14px;
+}
+
+/* Footer --------------------------------------------------------------- */
+.footer {
+	margin: 28px 0 0;
+	font-size: 13px;
+	opacity: 0.8;
+}
+.footer a { color: inherit; }
+.footer a + a { margin-left: 16px; }
+
+/* Privacy page ----------------------------------------------------------- */
+.prose > * { max-width: 42em; }  /* readable line length, aligned with the header */
+.prose h2 {
+	margin: 24px 0 6px;
+	color: var(--brand);
+	font-size: 18px;
+	font-weight: 600;
+}
+.prose p { margin: 0 0 10px; }
+.prose a { color: var(--brand); }
+
+/* Player --------------------------------------------------------------- */
+.player {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	background: #000;
+	border-radius: 6px;
+	overflow: hidden;
+	box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+}
+video {
+	display: block;
+	width: 100%;
+	height: 100%;
+	background: #000;
+}
+
+.overlay {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 24px;
+	background: var(--brand);
+	color: #fff;
+	text-align: center;
+}
+.player[data-state="playing"] .overlay { display: none; }
+.overlay-box { max-width: 520px; }
+.overlay-title {
+	margin: 12px 0 6px;
+	font-size: clamp(18px, 3.2vw, 26px);
+	font-weight: 600;
+	line-height: 1.25;
+}
+.overlay-text {
+	margin: 0;
+	font-size: clamp(14px, 2.2vw, 16px);
+	opacity: 0.85;
+}
+
+/* Gentle "we are waiting" pulse. */
+.pulse {
+	display: inline-block;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: var(--accent);
+	animation: pulse 1.6s ease-in-out infinite;
+}
+.player[data-state="unsupported"] .pulse,
+.player[data-state="needs-tap"] .pulse { display: none; }
+@keyframes pulse {
+	0%, 100% { transform: scale(0.8); opacity: 0.5; }
+	50% { transform: scale(1.15); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.pulse { animation: none; }
+}
+
+.btn {
+	margin-top: 16px;
+	padding: 10px 20px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--accent);
+	color: #fff;
+	font: 600 15px/1.2 var(--font);
+	cursor: pointer;
+}
+.btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.btn[hidden] { display: none; }
+
+.unmute {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	margin: 0;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.live-badge {
+	position: absolute;
+	top: 12px;
+	left: 12px;
+	display: none;
+	padding: 2px 10px;
+	border-radius: 4px;
+	background: var(--accent);
+	color: #fff;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	pointer-events: none;
+}
+.player[data-state="playing"] .live-badge { display: block; }
+
+@media (max-width: 480px) {
+	.logo { width: 52px; height: 52px; }
+	.org { font-size: 13px; }
+	.org.wordmark { font-size: 18px; }
+	.content { padding-left: 0; padding-right: 0; padding-top: 16px; }
+	h1, .note, .footer { padding-left: 16px; padding-right: 16px; }
+	/* The privacy page has no edge-to-edge video: pad the whole column. */
+	.content.prose { padding-left: 16px; padding-right: 16px; }
+	.content.prose h1, .content.prose .footer { padding-left: 0; padding-right: 0; }
+	.player { border-radius: 0; }
+}

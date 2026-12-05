@@ -1,0 +1,9 @@
+{{- /* Footer links. "Source code" only when SOURCE_URL is an http(s) URL. */ -}}
+{{- $t := env "STREAM_TOKEN" -}}
+{{- $src := env "SOURCE_URL" -}}
+<footer class="footer">
+	<a href="/{{$t}}/privacy/">Privacy</a>
+	{{- if or (hasPrefix "https://" $src) (hasPrefix "http://" $src)}}
+	<a href="{{$src | html}}" rel="noopener noreferrer">Source code</a>
+	{{- end}}
+</footer>

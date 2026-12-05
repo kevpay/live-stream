@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{include "/www/partials/head.html"}}
+<title>{{env "PAGE_TITLE" | html}}</title>
+</head>
+<body>
+{{include "/www/partials/header.html"}}
+
+<main class="content">
+	<h1>{{env "PAGE_TITLE" | html}}</h1>
+
+	<div class="player" id="player" data-state="waiting">
+		<video id="video" playsinline muted controls preload="none"></video>
+
+		<div class="overlay" id="overlay" aria-live="polite">
+			<div class="overlay-box">
+				<span class="pulse" aria-hidden="true"></span>
+				<p class="overlay-title" id="overlay-title">The stream has not started yet</p>
+				<p class="overlay-text" id="overlay-text">This page will start playing on its own as soon as the stream begins. There is no need to refresh.</p>
+				<button type="button" class="btn" id="tap-to-play" hidden>Start watching</button>
+			</div>
+		</div>
+
+		<span class="live-badge" aria-hidden="true">Live</span>
+		<button type="button" class="btn unmute" id="unmute" hidden>Tap for sound</button>
+	</div>
+
+	<p class="note">This is a private stream. Please do not share this link, and do not record or redistribute the video.</p>
+
+	{{include "/www/partials/footer.html"}}
+</main>
+
+<script src="assets/hls.min.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

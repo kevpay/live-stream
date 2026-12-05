@@ -1,0 +1,15 @@
+{{- /* Logo (branding/logo.png, if present) and organisation name (ORG_NAME). Without a logo, a text wordmark. */ -}}
+{{- $t := env "STREAM_TOKEN" -}}
+{{- $org := env "ORG_NAME" -}}
+<header class="masthead">
+	<div class="masthead-inner">
+{{- if fileExists "/branding/logo.png"}}
+		<a href="/{{$t}}/"><img class="logo" src="/{{$t}}/theme/logo.png" alt="{{if $org}}{{$org | html}}{{else}}Home{{end}}" width="64" height="64"></a>
+		{{- if $org}}
+		<span class="org">{{$org | html}}</span>
+		{{- end}}
+{{- else}}
+		<a class="org wordmark" href="/{{$t}}/">{{if $org}}{{$org | html}}{{else}}{{env "PAGE_TITLE" | html}}{{end}}</a>
+{{- end}}
+	</div>
+</header>

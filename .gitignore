@@ -1,0 +1,5 @@
+.env
+.DS_Store
+# Deployment branding (logo, colours, fonts) is not part of the open-source code.
+branding/*
+!branding/README.md
