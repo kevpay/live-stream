@@ -10,6 +10,11 @@
 # - Never touches .env or branding/ (both untracked/ignored; git refuses to
 #   overwrite untracked files, and this script never cleans or resets).
 # - Paused while the pause file exists (see deploy/auto-update-ctl.sh).
+# - Builds images that compose.yaml builds locally (e.g. the custom Caddy),
+#   then recreates the containers.
+# - Remembers the last successfully deployed commit (STATE_FILE). If a deploy
+#   fails (e.g. an image build error), the next run retries it even though
+#   the checkout is already at origin/<branch>.
 #
 # Output goes to the journal: journalctl -u live-stream-update.service
 set -eu
@@ -18,6 +23,7 @@ REPO_DIR=${REPO_DIR:-$(cd "$(dirname "$0")/.." && pwd)}
 BRANCH=${BRANCH:-main}
 REMOTE=${REMOTE:-origin}
 PAUSE_FILE=${PAUSE_FILE:-/var/lib/live-stream/auto-update.paused}
+STATE_FILE=${STATE_FILE:-/var/lib/live-stream/deployed-rev}
 COMPOSE=${COMPOSE:-docker compose}
 
 log() { echo "auto-update: $*"; }
@@ -38,7 +44,14 @@ fi
 
 local_rev=$(git rev-parse HEAD)
 remote_rev=$(git rev-parse "$REMOTE/$BRANCH")
-if [ "$local_rev" = "$remote_rev" ]; then
+mkdir -p "$(dirname "$STATE_FILE")"
+deployed_rev=$(cat "$STATE_FILE" 2>/dev/null || true)
+if [ -z "$deployed_rev" ] || ! git cat-file -e "$deployed_rev^{commit}" 2>/dev/null; then
+	# First run of this version: the running stack is the current checkout.
+	deployed_rev=$local_rev
+	echo "$deployed_rev" >"$STATE_FILE"
+fi
+if [ "$local_rev" = "$remote_rev" ] && [ "$deployed_rev" = "$local_rev" ]; then
 	log "up to date at $(git rev-parse --short HEAD)"
 	exit 0
 fi
@@ -92,7 +105,9 @@ case $state in
 		;;
 esac
 
-changed=$(git diff --name-only HEAD "$REMOTE/$BRANCH")
+# Everything that changed since the last successful deploy (this includes a
+# previous update whose deploy step failed).
+changed=$(git diff --name-only "$deployed_rev" "$REMOTE/$BRANCH")
 
 # git silently overwrites *ignored* files (like .env or branding/*) when a
 # new commit adds a file at the same path. Refuse instead.
@@ -106,19 +121,24 @@ if [ -n "$clobber" ]; then
 	log "REFUSED: the update would overwrite local untracked/ignored files:$clobber; nothing done"
 	exit 1
 fi
-log "updating $(git rev-parse --short HEAD) -> $(git rev-parse --short "$REMOTE/$BRANCH") (stream: $state)"
+log "deploying $(git rev-parse --short "$deployed_rev") -> $(git rev-parse --short "$REMOTE/$BRANCH") (stream: $state)"
 echo "$changed" | sed 's/^/auto-update:   changed: /'
 
-if ! git merge --ff-only --quiet "$REMOTE/$BRANCH"; then
+if [ "$local_rev" != "$remote_rev" ] && ! git merge --ff-only --quiet "$REMOTE/$BRANCH"; then
 	log "ERROR: fast-forward failed (an untracked file may be in the way); nothing deployed"
 	exit 1
 fi
 
 # Single config files are bind-mounted into the containers; git replaces
 # files rather than editing them in place, so containers keep seeing the old
-# file. Recreate the containers when any service config changed. Images are
-# pinned in compose.yaml and pulled by `up` only if missing.
+# file. Recreate the containers when any service config changed. Pulled
+# images are pinned in compose.yaml; locally built ones are (re)built first,
+# while the old containers keep running, so a failed build changes nothing.
 if echo "$changed" | grep -qE '^(compose\.yaml|caddy/|mediamtx/)'; then
+	if ! $COMPOSE build --quiet; then
+		log "ERROR: image build failed; old containers left running; will retry next run"
+		exit 1
+	fi
 	$COMPOSE up -d --force-recreate --remove-orphans
 	log "deployed with container recreate"
 else
@@ -126,3 +146,5 @@ else
 	$COMPOSE up -d --remove-orphans
 	log "deployed (no service config changed)"
 fi
+
+echo "$remote_rev" >"$STATE_FILE"
