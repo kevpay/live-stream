@@ -19,7 +19,10 @@ case ${1:-status} in
 		echo "Auto-update resumed."
 		;;
 	status)
-		if [ -e "$PAUSE_FILE" ]; then echo "State: PAUSED ($(cat "$PAUSE_FILE"))"; else echo "State: active"; fi
+		if [ -e "$PAUSE_FILE" ]; then echo "Pause: PAUSED ($(cat "$PAUSE_FILE"))"; else echo "Pause: not paused"; fi
+		enabled=$(systemctl is-enabled live-stream-update.timer 2>/dev/null) || enabled=${enabled:-not installed}
+		active=$(systemctl is-active live-stream-update.timer 2>/dev/null) || true
+		echo "Timer: $enabled, $active"
 		systemctl list-timers live-stream-update.timer --no-pager || true
 		echo
 		echo "Last runs:"
