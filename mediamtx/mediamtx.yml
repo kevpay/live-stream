@@ -35,14 +35,13 @@ authInternalUsers:
         path: unset
 
 ###############################################################################
-# Protocols: only SRT (ingest) and HLS (to Caddy) are on.
+# Protocols: only SRT and RTMP (ingest) and HLS (to Caddy) are on.
 
 api: false
 metrics: false
 pprof: false
 playback: false
 rtsp: false
-rtmp: false
 webrtc: false
 moq: false
 
@@ -72,6 +71,16 @@ hlsPartDuration: 200ms
 hlsSegmentMaxSize: 50M
 # Empty = segments are kept in RAM only, never written to disk.
 hlsDirectory: ""
+
+# RTMP, for the RTMPS upload path on TCP 443. Plain RTMP is only reachable
+# inside the Docker network: port 1935 is NOT published in compose.yaml.
+# Caddy terminates TLS for the ingest hostname on :443 and forwards the plain
+# RTMP here. Same path and publish credentials as SRT; nobody may read.
+# The log therefore shows Caddy's container address for RTMP publishers.
+rtmp: true
+rtmpAddress: :1935
+rtmpEncryption: "no"
+rtmpTrustedProxies: []
 
 srt: true
 srtAddress: :8890

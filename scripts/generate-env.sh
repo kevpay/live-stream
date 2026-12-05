@@ -61,7 +61,8 @@ SRT_PASSPHRASE=$passphrase
 HLS_CDN_SECRET=$cdn_secret
 PAGE_TITLE="$title"
 
-# Optional page texts and links (see .env.example). Empty = not shown / generic wording.
+# Optional (see .env.example). Empty = default / not shown / generic wording.
+INGEST_HOST=
 ORG_NAME=
 SOURCE_URL=
 PRIVACY_CONTROLLER=

@@ -37,11 +37,17 @@ services:
     logging: *logging
 
   caddy:
-    image: caddy:2.11.9-alpine
+    # Caddy 2.11.9 + caddy-l4 v0.1.3, built from caddy/Dockerfile. `docker
+    # compose up` builds it when this tag is missing; bump the tag whenever
+    # caddy/Dockerfile changes.
+    image: live-stream-caddy:2.11.9-l4-0.1.3
+    build: ./caddy
     restart: unless-stopped
     depends_on: [mediamtx]
     environment:
       SITE_ADDRESS: ${DOMAIN:?set DOMAIN in .env}
+      # Hostname for RTMPS uploads on port 443 (same IP as DOMAIN).
+      INGEST_HOST: ${INGEST_HOST:-ingest.${DOMAIN}}
       STREAM_TOKEN: ${STREAM_TOKEN}
       HLS_CDN_SECRET: ${HLS_CDN_SECRET}
       # Page texts and links (all optional; see .env.example).

@@ -1,6 +1,8 @@
-# Caddy: HTTPS (automatic Let's Encrypt), viewer page, and reverse proxy to
-# MediaMTX's HLS server. Values in {$...} come from the environment set in
-# compose.yaml (from .env).
+# Caddy: HTTPS (automatic Let's Encrypt), viewer page, reverse proxy to
+# MediaMTX's HLS server, and the RTMPS upload path (TLS on :443 for the
+# ingest hostname, plain RTMP to MediaMTX inside the Docker network).
+# Values in {$...} come from the environment set in compose.yaml (from .env).
+# Needs the custom image built from caddy/Dockerfile (layer4 module).
 #
 # Privacy: there is no `log` directive anywhere in this file, so Caddy writes
 # NO access log (Caddy only writes access logs when asked to). The process log
@@ -10,6 +12,34 @@
 	admin off
 	log {
 		level WARN
+		# The layer4 module logs failed or aborted TCP connections on :443
+		# (e.g. a browser's unused pre-opened connection) at error level
+		# WITH the client's IP address. Drop all its log output so no visitor
+		# IP is ever written. RTMPS problems still show up in MediaMTX's log.
+		exclude caddy.listeners.layer4 layer4
+	}
+
+	# RTMPS upload over TCP 443, for networks that block SRT's UDP.
+	# The layer4 listener wrapper looks at each new TCP connection on :443
+	# before the HTTPS server does. A TLS connection whose SNI is the ingest
+	# hostname gets its TLS terminated here (certificate managed by Caddy, see
+	# the site block for {$INGEST_HOST} below) and the plain RTMP inside is
+	# passed to MediaMTX over the internal network. Every other connection,
+	# including ACME TLS-ALPN challenges, continues to the HTTPS site as before.
+	servers :443 {
+		listener_wrappers {
+			layer4 {
+				@ingest tls {
+					sni {$INGEST_HOST}
+					not alpn acme-tls/1
+				}
+				route @ingest {
+					tls
+					proxy tcp/mediamtx:1935
+				}
+			}
+			tls
+		}
 	}
 }
 
@@ -90,4 +120,11 @@
 	handle {
 		respond 404
 	}
+}
+
+# The ingest hostname only exists so that Caddy obtains and renews a
+# certificate for it (used by the layer4 route above). HTTPS requests that
+# reach it get a 404.
+{$INGEST_HOST} {
+	respond 404
 }

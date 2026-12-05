@@ -3,24 +3,28 @@
 A small self-hosted live stream for a private event, such as a school concert, where the audience is a closed group (for example the pupils' families). Free software only:
 
 ```
-iPhone --USB--> Mac (OBS) --SRT, AES-encrypted--> VPS: MediaMTX --HLS--> Caddy --HTTPS--> viewers' browsers
+iPhone --USB--> Mac (OBS) --SRT (UDP 8890, AES) ----------> VPS: MediaMTX --HLS--> Caddy --HTTPS--> viewers' browsers
+                    |     \--RTMPS (TCP 443, TLS) --> Caddy --RTMP--/
                     |
                     +--> local MKV recording
 ```
 
-- **OBS** sends the stream to the server over SRT. It needs a user name, a password and an encryption passphrase to do so.
+- **OBS** sends the stream to the server in one of two ways (see "Choosing the upload path"). Either way it needs the publish user name and password.
+  - **SRT** over UDP 8890, encrypted with a passphrase. This is the preferred way.
+  - **RTMPS** over TCP 443, encrypted with TLS. Use it on networks that block UDP.
 - **MediaMTX** turns it into HLS and holds only the last few seconds in memory.
 - **Caddy** serves the viewer page and the video over HTTPS, with an automatic Let's Encrypt certificate.
 - Viewers open one unguessable link: `https://DOMAIN/<token>/`. A privacy page is at `/<token>/privacy/`. Every other address returns 404.
 
-Pinned versions: MediaMTX 1.22.1, Caddy 2.11.9, hls.js 1.7.4.
+Pinned versions: MediaMTX 1.22.1, Caddy 2.11.9 with caddy-l4 v0.1.3 (built locally from `caddy/Dockerfile`), hls.js 1.7.4.
 
 | Path | What it is |
 | --- | --- |
 | `compose.yaml` | The two services (mediamtx, caddy) |
 | `compose.local.yaml` | Override for testing on a laptop: plain HTTP on `http://localhost:8080` |
 | `mediamtx/mediamtx.yml` | MediaMTX config: SRT in, HLS out, everything else off |
-| `caddy/Caddyfile` | HTTPS, viewer page, proxy to MediaMTX, 404 for everything else |
+| `caddy/Caddyfile` | HTTPS, viewer page, proxy to MediaMTX, RTMPS ingest routing, 404 for everything else |
+| `caddy/Dockerfile` | Builds Caddy with the layer4 module (needed for RTMPS on port 443) |
 | `www/` | Viewer page `index.html`, privacy page `privacy.html`, shared `partials/`, `assets/` (JS, CSS, hls.js), neutral default `theme/`, `robots.txt` |
 | `branding/` | This deployment's logo, colours and fonts. Gitignored except its README (see "Branding") |
 | `scripts/generate-env.sh` | Creates `.env` with random secrets and prints the viewer URL and the OBS URL |
@@ -41,12 +45,16 @@ Pinned versions: MediaMTX 1.22.1, Caddy 2.11.9, hls.js 1.7.4.
    - Your SSH key.
 2. **Firewall.** Create a Hetzner Cloud Firewall and attach it to the server. Inbound rules:
    - TCP 22 (SSH; restrict it to your own IP if you can)
-   - TCP 80 and TCP 443 (HTTPS, plus HTTP for the certificate check and the redirect)
+   - TCP 80 and TCP 443 (HTTPS and RTMPS uploads, plus HTTP for the certificate check and the redirect)
    - UDP 443 (HTTP/3, optional)
    - UDP 8890 (SRT from OBS)
 
    Use the Hetzner firewall rather than `ufw`: Docker's published ports bypass `ufw` rules.
-3. **DNS.** Create an `A` record, for example `stream.example.org`, pointing to the server's IPv4 address. Wait until `dig +short stream.example.org` returns that address.
+3. **DNS.** Create two `A` records pointing to the server's IPv4 address:
+   - the viewer hostname, for example `stream.example.org`;
+   - the upload hostname for RTMPS, `ingest.stream.example.org`, or whatever you set as `INGEST_HOST`.
+
+   Wait until `dig +short` returns the address for both. Caddy requests a certificate for each name on start, and repeated failures count against Let's Encrypt's rate limits.
 4. **Install Docker** on the server, from Docker's official apt repository (see docs.docker.com, "Install Docker Engine on Ubuntu"):
    ```sh
    apt-get update && apt-get install -y ca-certificates curl
@@ -82,7 +90,7 @@ Pinned versions: MediaMTX 1.22.1, Caddy 2.11.9, hls.js 1.7.4.
    ```
    Within about 10 seconds the page starts playing colour bars with a tone. When the test ends, it shows "The stream was interrupted".
 
-**Changing the domain** (for example from a temporary `<ip>.sslip.io` name to the real one): point the new DNS name at the server, change `DOMAIN=` in `.env`, and run `docker compose up -d`. Caddy gets a certificate for the new name. The token and OBS credentials stay the same. In OBS, replace the host part of the server URL (`scripts/show-urls.sh` prints the new one), and share the new viewer link.
+**Changing the domain** (for example from a temporary `<ip>.sslip.io` name to the real one): point the new DNS name, and `ingest.<new name>`, at the server, change `DOMAIN=` in `.env`, and run `docker compose up -d`. Caddy gets a certificate for the new name. The token and OBS credentials stay the same. In OBS, replace the host part of the server URL (`scripts/show-urls.sh` prints the new one), and share the new viewer link.
 
 After the event, run `docker compose down`. Nothing about the stream remains on the server. If you no longer need the server, delete it.
 
@@ -118,14 +126,32 @@ Requirements:
 
 **Settings > Stream**
 - Service: **Custom...**
-- Server: paste the full `srt://...` URL that `generate-env.sh` printed. It looks like this:
+- Server: paste one of the two upload settings that `scripts/show-urls.sh` prints (see "Choosing the upload path").
+- **SRT** (option 1). The URL looks like this:
   ```
   srt://stream.example.org:8890?streamid=publish:<TOKEN>:<USER>:<PASS>&passphrase=<PASSPHRASE>&pbkeylen=32&latency=500000&pkt_size=1316
   ```
   - `streamid` tells the server to publish to `<TOKEN>` with that user and password.
   - `passphrase` and `pbkeylen=32` turn on AES-256 encryption.
   - `latency` is in microseconds; 500 ms gives room for retransmissions.
-- Stream Key: leave **empty**.
+- **RTMPS** (option 2). The URL looks like this:
+  ```
+  rtmps://ingest.stream.example.org:443/<TOKEN>?user=<USER>&pass=<PASS>
+  ```
+  The user name and password must be in the Server field, as shown. If you put `?user=...` in the Stream Key field instead, the server sees the wrong stream name and refuses it.
+- Stream Key: leave **empty** in both cases.
+
+### Choosing the upload path
+
+| | SRT (UDP 8890) | RTMPS (TCP 443) |
+| --- | --- | --- |
+| Works on | Most home, office and mobile networks | Also on networks that only let web traffic out (many schools and companies) |
+| Weak or lossy link | Copes well: retransmits within the 500 ms latency budget | Copes worse: one lost packet holds up everything behind it (TCP), so the stream stutters or OBS drops frames |
+| Encryption | AES-256 with the SRT passphrase | TLS, like HTTPS |
+
+- **Test from the venue's network the day before.** If OBS cannot connect with SRT, the network probably blocks outbound UDP. Use RTMPS instead.
+- **With RTMPS, keep the bitrate modest** (2500 Kbps or less) and prefer a wired connection.
+- **A phone hotspot** usually allows SRT.
 
 **Settings > Output**, with Output Mode set to **Advanced**:
 - Streaming tab:
@@ -163,7 +189,7 @@ Click **Start Streaming**. Recording starts with it. Then:
 
 **The day before**
 - [ ] Server running (`docker compose ps`). The viewer link shows "The stream has not started yet".
-- [ ] Full test from the venue, on the network you will use: OBS streaming for 5 minutes, watched on a phone over **mobile data**, sound checked.
+- [ ] Full test from the venue, on the network you will use: OBS streaming for 5 minutes, watched on a phone over **mobile data**, sound checked. Try SRT first. If it cannot connect, use RTMPS (see "Choosing the upload path"), and note which one works.
 - [ ] Upload speed at the venue is at least 6 Mbit/s and stable (the stream uses about 2.7 Mbit/s plus SRT retransmissions). Wired Ethernet is better than Wi-Fi. If the upload is weaker, lower the bitrate to 1500 Kbps.
 - [ ] The school has confirmed which pupils must not appear on camera, and the framing avoids them.
 - [ ] The viewer link is shared only through the school's closed channel (not social media), with a short "please do not forward or record" note.
@@ -191,16 +217,19 @@ Click **Start Streaming**. Recording starts with it. Then:
 - The only recording is the one OBS makes on the Mac.
 
 **Encryption in transit**
-- OBS to server: SRT with AES-256. The server refuses publishers without the right passphrase, and also refuses unencrypted ones.
+- OBS to server over SRT: AES-256. The server refuses publishers without the right passphrase, and also refuses unencrypted ones.
+- OBS to server over RTMPS: TLS, terminated by Caddy on port 443 with a Let's Encrypt certificate for the ingest hostname. Inside the server, Caddy passes plain RTMP to MediaMTX over Docker's internal network. RTMP port 1935 is not published.
 - Server to viewers: HTTPS (TLS) with a Let's Encrypt certificate.
 - Caddy to MediaMTX: plain HTTP, but only inside the server, over Docker's internal network. MediaMTX's HLS port is not reachable from outside.
 
 **Who can publish and watch**
 - Publishing needs the user name, the password and the passphrase. All three are random, and they are stored only in `.env` on the server and in OBS.
-- Anyone who has the viewer link can watch. Nobody can read the stream over SRT.
+- Anyone who has the viewer link can watch. Nobody can read the stream over SRT or RTMP.
 
 **Viewer IP addresses are not logged**
 - Caddy has no access log configured. It writes only its own warnings and errors, such as certificate renewal.
+- The layer4 module that routes RTMPS on port 443 would log aborted connections together with the client's IP address. Its log output is switched off entirely in the Caddyfile.
+- RTMPS publishers appear in MediaMTX's log with Caddy's internal container address, not their own.
 - Viewers never connect to MediaMTX directly. Caddy strips `X-Forwarded-For`, and MediaMTX treats Caddy as a "CDN": one shared session, no per-viewer state.
 - The only IP that MediaMTX's log can contain is the address that publishes or tries to publish (the venue's internet connection).
 - Docker log files are capped at 2 × 5 MB per container and are deleted with `docker compose down`.
@@ -268,7 +297,9 @@ A footer "Source code" link appears when `SOURCE_URL` is set to an `http(s)://` 
 The server can follow the public repository's `main` branch by itself. A systemd timer runs `deploy/auto-update.sh` about once a minute. On each run, the script:
 - fetches `origin/main` over HTTPS, anonymously;
 - does nothing if there is no new commit;
-- otherwise fast-forwards and runs `docker compose up -d`, recreating the containers if `compose.yaml`, `caddy/` or `mediamtx/` changed.
+- otherwise fast-forwards and runs `docker compose up -d`. If `compose.yaml`, `caddy/` or `mediamtx/` changed, it first builds the local Caddy image (the old containers keep running meanwhile) and then recreates the containers.
+- If a deploy fails, for example on an image build error, the next run tries the same deploy again. The last successfully deployed commit is recorded in `/var/lib/live-stream/deployed-rev`.
+- When you change `caddy/Dockerfile`, also bump the Caddy image tag in `compose.yaml`, so that servers build the new image.
 
 **Safety rules built into the script.** Every refusal or skip is logged.
 - **Never interrupts a live event.** If a stream is being published, the script skips and retries on the next run. It checks the stream from inside the Caddy container, over the internal Docker network: no port, endpoint or log line with an IP is added.
