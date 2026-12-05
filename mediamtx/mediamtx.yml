@@ -61,12 +61,19 @@ hlsCDNSecret: ""
 # does not wait and the viewer page's "is it live yet?" check is cheap.
 hlsAlwaysRemux: true
 # Plain (not low-latency) HLS with fMP4 segments: robust on every browser and
-# with many viewers. Latency is roughly 3 segments (~6-10 s), which is fine
-# for a school event. Segments are cut on keyframes, so with OBS's 2 s
-# keyframe interval each segment is ~2 s.
+# with many viewers. Players stay about 3 segments behind live, so the
+# segment length, which is the keyframe interval set in OBS, drives the delay.
 hlsVariant: fmp4
+# 7 segments of 2 s = a 14 s window.
 hlsSegmentCount: 7
-hlsSegmentDuration: 2s
+# A segment is cut at the first keyframe at least this long after the
+# segment started. Keep it BELOW the keyframe interval: with 2 s keyframes and
+# a 2s minimum, a gap that measures 1.999 s (OBS timestamps jitter) is not cut,
+# the segment doubles to 4 s, the target duration becomes 4 and every player
+# sits about twice as far behind live. With 1s, every keyframe starts a new
+# segment: 2 s keyframes give 2 s segments and a target duration of 2.
+hlsSegmentDuration: 1s
+# Only used by the low-latency variant; no effect with fmp4.
 hlsPartDuration: 200ms
 hlsSegmentMaxSize: 50M
 # Empty = segments are kept in RAM only, never written to disk.

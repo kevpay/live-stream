@@ -104,8 +104,15 @@
 		if (mode === 'hlsjs') {
 			var mediaRecoveries = 0;
 			hls = new window.Hls({
-				// Stay ~3 segments behind live: smooth on weak mobile connections.
+				// Start ~3 segments (about 6 s with 2 s segments) behind live:
+				// enough buffer for ordinary home and mobile connections.
 				liveSyncDurationCount: 3,
+				// If a viewer drifts further behind (e.g. after a stall),
+				// catch up gently by playing up to 10% faster (pitch is kept)
+				// instead of staying late for the rest of the event...
+				maxLiveSyncPlaybackRate: 1.1,
+				// ...and jump forward if more than 8 segments (~16 s) behind.
+				liveMaxLatencyDurationCount: 8,
 				manifestLoadingMaxRetry: 2,
 				levelLoadingMaxRetry: 3,
 				fragLoadingMaxRetry: 4,

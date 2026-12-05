@@ -158,7 +158,7 @@ Requirements:
   - Video Encoder: **Apple VT H264 Hardware Encoder**
   - Rate Control: **CBR**
   - Bitrate: **2500 Kbps** (right for 1280x720 at 30 fps)
-  - Keyframe Interval: **2 s**
+  - Keyframe Interval: **2 s**. Do not leave it at 0 (auto). **This setting drives the delay viewers see** (see "Delay" below).
   - Profile: **high** (or main)
 - Audio tab: Track 1 bitrate **160** (AAC).
 - Recording tab:
@@ -181,7 +181,23 @@ Requirements:
 
 Click **Start Streaming**. Recording starts with it. Then:
 - Watch the green square and the **Stats** dock (**Docks > Stats**): dropped frames should stay at 0.
-- Open the viewer link on your own phone. Viewers see the picture about 6 to 10 seconds behind real time.
+- Open the viewer link on your own phone. Viewers see the picture about 6 to 9 seconds behind real time.
+
+### Delay
+
+The server cuts the stream into segments at keyframes. Players stay about 3 segments behind the newest one, so the delay is roughly 3 to 4 times the keyframe interval:
+
+| Keyframe interval in OBS | Segment length | Typical delay |
+| --- | --- | --- |
+| 2 s (recommended) | 2 s | about 6 to 9 s |
+| 4 s | 4 s | about 10 to 16 s |
+| 8 s (OBS "auto" with some encoders) | 8 s | about 17 to 30 s |
+
+The lower figures are for most browsers (hls.js). The higher ones are for Safari and iPhones, which keep a slightly larger buffer.
+
+Shorter than 2 s does not help much: viewers on weak connections need a few seconds of buffer. This setup uses standard HLS. Low-latency HLS would cut the delay further but is not enabled.
+
+You can check from any browser which segment length the server is producing: open `https://<DOMAIN>/<token>/video1_stream.m3u8`. `#EXT-X-TARGETDURATION:2` means 2-second segments. The file may be named differently; it is listed in `index.m3u8`.
 
 ---
 
@@ -211,7 +227,7 @@ Click **Start Streaming**. Recording starts with it. Then:
 ## 4. Data protection: what the server keeps
 
 **Video**
-- MediaMTX holds the last ~7 segments (about 14 seconds) of the live stream **in memory only** while it is live.
+- MediaMTX holds the last 7 segments (about 14 seconds with 2-second keyframes) of the live stream **in memory only** while it is live.
 - Nothing is written to disk. Recording is off, `hlsDirectory` is empty, and the MediaMTX container's file system is read-only.
 - When the stream stops, the segments are dropped.
 - The only recording is the one OBS makes on the Mac.
